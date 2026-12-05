@@ -1972,7 +1972,7 @@ int main(void)
     uint32_t t_beat;
     int      factory = 0;
 
-    // clock_init()                line 276
+    // clock_init()                
     clock_init();
     // SystemCoreClockUpdate()     CMSIS library: stores the clock (168 MHz) in SystemCoreClock
     SystemCoreClockUpdate();
@@ -1986,438 +1986,85 @@ int main(void)
     DWT->CYCCNT = 0;
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
 
-    // gpio_init()                 line 365
-    //   cs_high()                 line 354
-    //     delay_us()              line 341
     gpio_init();
-    // spi_init()                  line 426
     spi_init();
-    // buzzer_init()               line 679
     buzzer_init();
-    // wakeup_pressed()            line 1711
     if (wakeup_pressed()) g_mute = 1;   /* WAKEUP held at reset: start muted */
-    // tamper_pressed()            line 1713
     if (tamper_pressed()) factory = 1;  /* TAMPER held at reset: factory reset */
-    // settings_load()             line 960
-    //   settings_words()          line 950
-    //   settings_default()        line 942
     settings_load();
 
     // GLCD_Initialize()           Keil LCD driver: sets up the display (FSMC bus)
     GLCD_Initialize();
-    // lcd_screen()                line 1237
-    //   lcd_fill()                line 1183
-    //   lcd_text()                line 1210
-    //     big_char()              line 1193
-    //   ap_s()                    line 1157
-    //   ap_u()                    line 1159
+ 
     lcd_screen("TapTable", 0);
-    // lcd_text()                  line 1210
-    //   big_char()                line 1193
     lcd_text(8u, 60u, "Starting...", GLCD_COLOR_WHITE, C_BG, 1, 0);
-    // lcd_text()                  line 1210
-    //   big_char()                line 1193
     lcd_text(8u, 92u, "Keep hands off", GLCD_COLOR_YELLOW, C_BG, 1, 0);
-    // lcd_text()                  line 1210
-    //   big_char()                line 1193
     lcd_text(8u, 120u, "the pad", GLCD_COLOR_YELLOW, C_BG, 1, 0);
-    // joy_init()                  line 1120
-    //   i2c_init()                line 1017
-    //     delay_us()              line 341
-    //   stmpe_write()             line 1082
-    //     i2c_idle()              line 1063
-    //     i2c_fail()              line 1053
-    //       i2c_init()            line 1017  (calls listed above)
-    //     i2c_start()             line 1072
-    //       i2c_wait()            line 1001
-    //     i2c_wait()              line 1001
-    //   delay_ms()                line 268
-    //   stmpe_read()              line 1098
-    //     i2c_idle()              line 1063
-    //     i2c_fail()              line 1053  (calls listed above)
-    //     i2c_start()             line 1072  (calls listed above)
-    //     i2c_wait()              line 1001
+    
     joy_init();
 
     /* which sensors answer? PG6/PG7/PG8 = S1/S2/S3 for 2 s */
     for (int s = 0; s < NUM_SENSORS; s++) {
-        // mpu_read()                  line 454
-        //   cs_low()                  line 352
-        //     delay_us()              line 341
-        //   spi_xfer()                line 442
-        //   spi_wait_idle()           line 412
-        //   cs_high()                 line 354
-        //     delay_us()              line 341
+        
         g_whoami[s]    = mpu_read(s, REG_WHO_AM_I);
         s_sensor_ok[s] = (g_whoami[s] != 0x00u) && (g_whoami[s] != 0xFFu);
-        // chk_led()                   line 357
         chk_led(s, s_sensor_ok[s]);
     }
     g_range = DEFAULT_RANGE_G;
     for (int s = 0; s < NUM_SENSORS; s++) {
         if (!s_sensor_ok[s]) continue;
         for (int tries = 0; tries < 3; tries++) {
-            // mpu_init()                  line 511
-            //   mpu_write()               line 467
-            //     cs_low()                line 352
-            //       delay_us()            line 341
-            //     spi_xfer()              line 442
-            //     spi_wait_idle()         line 412
-            //     cs_high()               line 354
-            //       delay_us()            line 341
-            //   delay_ms()                line 268
-            //   mpu_set_range_verified()  line 496
-            //     range_bits()            line 493
-            //     mpu_write()             line 467  (calls listed above)
-            //     delay_ms()              line 268
-            //     mpu_read()              line 454
-            //       cs_low()              line 352  (calls listed above)
-            //       spi_xfer()            line 442
-            //       spi_wait_idle()       line 412
-            //       cs_high()             line 354  (calls listed above)
+            
             mpu_init(s, g_range);
-            // range_bits()                line 493
             if ((g_cfg[s] & 0x18u) == range_bits(g_range)) break;
         }
     }
-    // buzzer_chirp()              line 1774
-    //   buzzer_beep()             line 713
-    //   buzzer_service()          line 733
-    //     buzzer_off()            line 703
-    //   delay_ms()                line 268
+    
     for (int s = 0; s < NUM_SENSORS; s++) if (s_sensor_ok[s]) buzzer_chirp(tone_hz[s]);
-    // delay_ms()                  line 268
     delay_ms(1700);
-    // chk_led()                   line 357
     for (int s = 0; s < NUM_SENSORS; s++) chk_led(s, 0);
 
     if (factory) {                      /* TAMPER held through RESET */
         static const uint32_t t_fall[3] = { 784u, 659u, 523u };
-        // data_erase()                line 896
-        //   flash_unlock_erase()      line 833
-        //   flash_lock()              line 858
+        
         data_erase();
-        // tune()                      line 753
-        //   wait_beep()               line 750
-        //     buzzer_service()        line 733
-        //       buzzer_off()          line 703
-        //   play()                    line 741
-        //     buzzer_beep()           line 713
-        //   delay_ms()                line 268
+        
         tune(t_fall, 3, 100u);
         s_tp.last = s_tp.stable = 1; s_tp.same = 6;   /* this press is not a calibration */
         s_tp_ignore = 1;
     }
-    // data_init()                 line 933
-    //   data_load()               line 906
-    //     img_words()             line 811
-    //     img_checksum()          line 825
-    //       img_words()           line 811
-    //       img_word()            line 814
-    //     zone_counts()           tapf_core.h line 169
-    //     dataset_refresh()       tapf_core.h line 267
-    //       stats_compute()       tapf_core.h line 156
-    //         core_sqrt()         tapf_core.h line 148
-    //       choose_k()            tapf_core.h line 184
-    //         zone_counts()       tapf_core.h line 169
-    //   load_builtin()            tapf_core.h line 299
-    //     dataset_refresh()       tapf_core.h line 267  (calls listed above)
+    
     data_init();
 
-    // spi_set_divider()           line 415
-    //   spi_wait_idle()           line 412
     spi_set_divider(spi_div_read);
-    // tim2_init()                 line 530
-    //   TIM2_IRQHandler()         line 550  (run by hardware 4000x/s)
-    //     mpu_read_z()            line 478
-    //       cs_low()              line 352
-    //         delay_us()          line 341
-    //       spi_xfer()            line 442
-    //       spi_wait_idle()       line 412
-    //       cs_high()             line 354
-    //         delay_us()          line 341
+    
     tim2_init();
-    // start_learning()            line 664
     start_learning();                   /* keep the pad still for about 1.2 s */
     s_wait_ready = 1;
-    // scr_play()                  line 1289
-    //   lcd_screen()              line 1237
-    //     lcd_fill()              line 1183
-    //     lcd_text()              line 1210
-    //       big_char()            line 1193
-    //     ap_s()                  line 1157
-    //     ap_u()                  line 1159
-    //   draw_grid()               line 1261
-    //     draw_zone()             line 1251
-    //       lcd_fill()            line 1183
-    //       lcd_text()            line 1210  (calls listed above)
-    //   lcd_status()              line 1229
-    //     lcd_text()              line 1210  (calls listed above)
+    
     scr_play();
     t_beat = g_ms;
 
     while (1) {
         if (s_wait_ready && s_state == ST_IDLE) {      /* rest values learned */
             s_wait_ready = 0;
-            // lcd_status()                line 1229
-            //   lcd_text()                line 1210
-            //     big_char()              line 1193
+            
             if (s_ui == UI_PLAY && D.n) lcd_status("Press: menu", GLCD_COLOR_WHITE);
-            // lcd_status()                line 1229
-            //   lcd_text()                line 1210
-            //     big_char()              line 1193
+            
             if (s_ui == UI_CALDONE)     lcd_status("Press: continue", GLCD_COLOR_GREEN);
         }
 
         if (s_cap_ready) {
-            // process_tap()                 line 1823
-            //   abc_tap()                   line 1345
-            //     abc_decide()              line 1307
-            //     draw_key()                line 1322
-            //       lcd_fill()              line 1183
-            //       lcd_text()              line 1210
-            //         big_char()            line 1193
-            //     zone_leds()               line 792
-            //     lcd_text()                line 1210  (calls listed above)
-            //     volume_for()              line 775
-            //       log2_f()                line 765
-            //     play()                    line 741
-            //       buzzer_beep()           line 713
-            //   make_features()             tapf_core.h line 129
-            //   calibration_add()           line 1674
-            //     play()                    line 741  (calls listed above)
-            //     cal_progress()            line 1563
-            //       cal_per_zone()          line 1560
-            //       ap_s()                  line 1157
-            //       ap_u()                  line 1159
-            //       lcd_text()              line 1210  (calls listed above)
-            //       lcd_fill()              line 1183
-            //     cal_per_zone()            line 1560
-            //     delay_ms()                line 268
-            //     cal_announce_zone()       line 1575
-            //       zone_leds()             line 792
-            //       draw_zone()             line 1251
-            //         lcd_fill()            line 1183
-            //         lcd_text()            line 1210  (calls listed above)
-            //       cal_progress()          line 1563  (calls listed above)
-            //       wait_beep()             line 750
-            //         buzzer_service()      line 733  (more calls: see that function)
-            //       play()                  line 741  (calls listed above)
-            //       delay_ms()              line 268
-            //     calibration_finish()      line 1615
-            //       zone_leds()             line 792
-            //       wait_beep()             line 750  (calls listed above)
-            //       lcd_status()            line 1229
-            //         lcd_text()            line 1210  (calls listed above)
-            //       cal_apply()             tapf_core.h line 341
-            //         classify()            tapf_core.h line 253  (more calls: see that function)
-            //         stats_compute()       tapf_core.h line 156  (more calls: see that function)
-            //         knn_vote()            tapf_core.h line 233  (more calls: see that function)
-            //         zone_counts()         tapf_core.h line 169
-            //         knn_nearest()         tapf_core.h line 204
-            //         dataset_compact()     tapf_core.h line 275
-            //         dataset_refresh()     tapf_core.h line 267  (more calls: see that function)
-            //       data_save()             line 872
-            //         img_words()           line 811
-            //         img_checksum()        line 825  (more calls: see that function)
-            //         flash_unlock_erase()  line 833
-            //         flash_word()          line 850
-            //         img_word()            line 814
-            //         flash_lock()          line 858
-            //       lcd_screen()            line 1237
-            //         lcd_fill()            line 1183
-            //         lcd_text()            line 1210  (calls listed above)
-            //         ap_s()                line 1157
-            //         ap_u()                line 1159
-            //       ap_s()                  line 1157
-            //       ap_u()                  line 1159
-            //       lcd_line()              line 1231
-            //         lcd_text()            line 1210  (calls listed above)
-            //       zone_counts()           tapf_core.h line 169
-            //       lcd_text()              line 1210  (calls listed above)
-            //       tune()                  line 753
-            //         wait_beep()           line 750  (calls listed above)
-            //         play()                line 741  (calls listed above)
-            //         delay_ms()            line 268
-            //       play()                  line 741  (calls listed above)
-            //       start_learning()        line 664
-            //   classify_and_act()          line 1783
-            //     classify()                tapf_core.h line 253
-            //       knn_nearest()           tapf_core.h line 204
-            //     pw_msg()                  line 1428
-            //       lcd_text()              line 1210  (calls listed above)
-            //     pw_tap()                  line 1475
-            //       pw_msg()                line 1428  (calls listed above)
-            //       play()                  line 741  (calls listed above)
-            //       pw_boxes()              line 1431
-            //         lcd_fill()            line 1183
-            //         lcd_text()            line 1210  (calls listed above)
-            //     zone_leds()               line 792
-            //     volume_for()              line 775  (calls listed above)
-            //     play()                    line 741  (calls listed above)
-            //     draw_zone()               line 1251  (calls listed above)
-            //     play_result()             line 1276
-            //       ap_s()                  line 1157
-            //       ap_u()                  line 1159
-            //       lcd_text()              line 1210  (calls listed above)
+            
             process_tap();
             s_cap_ready = 0;
         }
 
-        // buzzer_service()            line 733
-        //   buzzer_off()              line 703
         buzzer_service();
-        // buttons_service()           line 1732
-        //   debounce()                line 1718
-        //   wakeup_pressed()          line 1711
-        //   buzzer_off()              line 703
-        //   buzzer_beep()             line 713
-        //   tamper_pressed()          line 1713
-        //   calibration_cancel()      line 1604
-        //     zone_leds()             line 792
-        //     play()                  line 741
-        //       buzzer_beep()         line 713
-        //     scr_play()              line 1289
-        //       lcd_screen()          line 1237
-        //         lcd_fill()          line 1183
-        //         lcd_text()          line 1210  (more calls: see that function)
-        //         ap_s()              line 1157
-        //         ap_u()              line 1159
-        //       draw_grid()           line 1261
-        //         draw_zone()         line 1251  (more calls: see that function)
-        //       lcd_status()          line 1229
-        //         lcd_text()          line 1210  (more calls: see that function)
-        //     lcd_status()            line 1229  (calls listed above)
-        //   play()                    line 741  (calls listed above)
-        //   wait_beep()               line 750
-        //     buzzer_service()        line 733
-        //       buzzer_off()          line 703
-        //   delay_ms()                line 268
-        //   calibration_start()       line 1588
-        //     lcd_screen()            line 1237  (calls listed above)
-        //     draw_grid()             line 1261  (calls listed above)
-        //     lcd_status()            line 1229  (calls listed above)
-        //     cal_announce_zone()     line 1575
-        //       zone_leds()           line 792
-        //       draw_zone()           line 1251
-        //         lcd_fill()          line 1183
-        //         lcd_text()          line 1210  (more calls: see that function)
-        //       cal_progress()        line 1563
-        //         cal_per_zone()      line 1560
-        //         ap_s()              line 1157
-        //         ap_u()              line 1159
-        //         lcd_text()          line 1210  (more calls: see that function)
-        //         lcd_fill()          line 1183
-        //       wait_beep()           line 750  (calls listed above)
-        //       play()                line 741  (calls listed above)
-        //       delay_ms()            line 268
+       
         buttons_service();
-        // joy_service()                 line 1947
-        //   joy_init()                  line 1120
-        //     i2c_init()                line 1017
-        //       delay_us()              line 341
-        //     stmpe_write()             line 1082
-        //       i2c_idle()              line 1063
-        //       i2c_fail()              line 1053
-        //         i2c_init()            line 1017  (calls listed above)
-        //       i2c_start()             line 1072
-        //         i2c_wait()            line 1001
-        //       i2c_wait()              line 1001
-        //     delay_ms()                line 268
-        //     stmpe_read()              line 1098
-        //       i2c_idle()              line 1063
-        //       i2c_fail()              line 1053  (calls listed above)
-        //       i2c_start()             line 1072  (calls listed above)
-        //       i2c_wait()              line 1001
-        //   joy_get()                   line 1140
-        //     stmpe_read()              line 1098  (calls listed above)
-        //   ui_joy()                    line 1892
-        //     scr_menu()                line 1378
-        //       lcd_screen()            line 1237
-        //         lcd_fill()            line 1183
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //         ap_s()                line 1157
-        //         ap_u()                line 1159
-        //       menu_row()              line 1371
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //       lcd_status()            line 1229
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //     zone_leds()               line 792
-        //     menu_move()               line 1868
-        //     scr_play()                line 1289
-        //       lcd_screen()            line 1237  (calls listed above)
-        //       draw_grid()             line 1261
-        //         draw_zone()           line 1251  (more calls: see that function)
-        //       lcd_status()            line 1229  (calls listed above)
-        //     menu_open()               line 1879
-        //       scr_play()              line 1289  (calls listed above)
-        //       scr_abc()               line 1333
-        //         zone_leds()           line 792
-        //         lcd_screen()          line 1237  (calls listed above)
-        //         draw_key()            line 1322  (more calls: see that function)
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //         lcd_status()          line 1229  (calls listed above)
-        //       scr_pwd()               line 1453
-        //         zone_leds()           line 792
-        //         lcd_screen()          line 1237  (calls listed above)
-        //         pw_prompt()           line 1443  (more calls: see that function)
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //         lcd_status()          line 1229  (calls listed above)
-        //       calibration_start()     line 1588
-        //         lcd_screen()          line 1237  (calls listed above)
-        //         draw_grid()           line 1261  (calls listed above)
-        //         lcd_status()          line 1229  (calls listed above)
-        //         cal_announce_zone()   line 1575  (more calls: see that function)
-        //       scr_settings()          line 1407
-        //         lcd_screen()          line 1237  (calls listed above)
-        //         set_row()             line 1399  (more calls: see that function)
-        //         lcd_status()          line 1229  (calls listed above)
-        //     pw_enter()                line 1493
-        //       pw_msg()                line 1428
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //       pw_prompt()             line 1443
-        //         lcd_text()            line 1210  (more calls: see that function)
-        //         pw_boxes()            line 1431  (more calls: see that function)
-        //       pw_same()               line 1468
-        //       settings_save()         line 979
-        //         settings_words()      line 950
-        //         flash_unlock_erase()  line 833
-        //         flash_word()          line 850
-        //         flash_lock()          line 858
-        //       tune()                  line 753
-        //         wait_beep()           line 750  (more calls: see that function)
-        //         play()                line 741  (more calls: see that function)
-        //         delay_ms()            line 268
-        //       play()                  line 741
-        //         buzzer_beep()         line 713
-        //     scr_settings()            line 1407  (calls listed above)
-        //     calibration_cancel()      line 1604
-        //       zone_leds()             line 792
-        //       play()                  line 741  (calls listed above)
-        //       scr_play()              line 1289  (calls listed above)
-        //       lcd_status()            line 1229  (calls listed above)
-        //     settings_leave()          line 1416
-        //       scr_menu()              line 1378  (calls listed above)
-        //     scr_pwd()                 line 1453  (calls listed above)
-        //     lcd_screen()              line 1237  (calls listed above)
-        //     lcd_text()                line 1210
-        //       big_char()              line 1193
-        //     lcd_status()              line 1229  (calls listed above)
-        //     factory_reset()           line 1698
-        //       data_erase()            line 896
-        //         flash_unlock_erase()  line 833
-        //         flash_lock()          line 858
-        //       load_builtin()          tapf_core.h line 299
-        //         dataset_refresh()     tapf_core.h line 267  (more calls: see that function)
-        //       tune()                  line 753  (calls listed above)
-        //     start_learning()          line 664
+       
         joy_service();
-        // pw_service()                line 1540
-        //   pw_msg()                  line 1428
-        //     lcd_text()              line 1210
-        //       big_char()            line 1193
-        //   ap_s()                    line 1157
-        //   ap_u()                    line 1159
         pw_service();
 
         if ((g_ms - t_beat) >= 500u) {
