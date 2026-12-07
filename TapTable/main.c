@@ -82,12 +82,56 @@
  */
 
 /*
+ * HARDWARE CONNECTIONS (all signals 3.3 V; every pin set up in this file)
+ *
+ *   Power: each MPU6500 module VCC -> board 3.3 V, GND -> board GND.
+ *
+ *   MPU6500 module   signal        STM32 pin  pin set-up (see gpio_init)
+ *   S1/S2/S3 SCL     SPI3 SCK      PC10       AF6, push-pull, fast speed
+ *   S1/S2/S3 SDA     SPI3 MOSI     PC12       AF6, push-pull, fast speed
+ *   S1/S2/S3 AD0     SPI3 MISO     PC11       AF6, fast speed, internal pull-up
+ *   S1 NCS           chip select   PF6        output, push-pull, idle high
+ *   S2 NCS           chip select   PF7        output, push-pull, idle high
+ *   S3 NCS           chip select   PF10       output, push-pull, idle high
+ *     Each NCS line also has an external 10 kOhm pull-up to 3.3 V on the
+ *     breadboard, so the sensors stay de-selected while the STM32 is in
+ *     reset (pins float as inputs until gpio_init runs).
+ *   Piezo buzzer     TIM13_CH1     PF8        AF9, via a 100 Ohm series resistor
+ *                                             to the buzzer, other side GND
+ *
+ *   On the MCBSTM32F400 board (wired by the board itself):
+ *   Zone LEDs Z1-Z3                PH3, PH6, PH7   outputs
+ *   Zone LEDs Z4-Z6                PG6, PG7, PG8   outputs (sensor check S1-S3)
+ *   Heartbeat LED                  PH2             output
+ *   TAMPER button (0 = pressed)    PC13            input
+ *   WAKEUP button (1 = pressed)    PA0             input
+ *   Joystick STMPE811, addr 0x44   PB8 SCL, PB9 SDA  I2C1, AF4, open-drain
+ *   LCD                            FSMC pins       set by Keil's GLCD driver
+ *
+ * BUSES AND TIMING
+ *   SPI3   master, mode 3 (CPOL 1, CPHA 1), 8-bit, MSB first, software CS.
+ *          328 kHz (42 MHz / 128) while writing sensor registers: the
+ *          MPU6500 accepts at most 1 MHz for register writes.
+ *          1.31 MHz (42 MHz / 32) for sampling: 3 sensors read in ~65 us.
+ *   I2C1   100 kHz standard mode (CCR = 210, TRISE = 43 at 42 MHz APB1),
+ *          joystick read every 20 ms, every wait times out after 3 ms.
+ *   TIM2   84 MHz, PSC 0, ARR 20999 -> interrupt every 250 us (4 kHz),
+ *          NVIC priority 0 (highest).
+ *   TIM13  84 MHz, PSC 83 -> 1 MHz tick; ARR = 1e6 / note Hz - 1,
+ *          CCR1 = duty (loudness), PWM mode 1.
+ *   Clock  25 MHz crystal -> PLL (M 25, N 336, P 2) -> 168 MHz;
+ *          AHB 168 MHz, APB1 42 MHz (timers 84 MHz), APB2 84 MHz,
+ *          flash 5 wait states.
+ *   UART   not used in this build (Stage 2 / debug build: USART1 PB6/PB7,
+ *          115200 8N1, BRR = 729).
+ */
+
+/*
  * HOW THIS FILE IS ORGANISED
  *   Every function has a tag line above it: "---- Section N: topic ----"
  *   Search for "Section N:" to find all functions of one section.
- *   Inside main(), every call has the line number of the called function
- *   (and of the functions it calls) in the comment above it.
- *   "tapf_core.h line N" means line N of tapf_core.h.
+ *   main() calls the start-up functions in the order of sections 1-12,
+ *   then runs the main loop (sections 13-21).
  *
  *   Start-up and hardware (main() runs these once, in this order)
  *     1  start, clock        main(), 168 MHz clock from the 25 MHz crystal
@@ -702,7 +746,7 @@ static void buzzer_init(void)
 /* ---- Section 5: buzzer, LEDs ---- */
 static void buzzer_off(void)
 {
-    // 
+    // CCR1 = 0 (pin stays low), EGR UG = load it now, CEN = 0 (timer stopped): silence.
     TIM13->CCR1 = 0;
     TIM13->EGR  = TIM_EGR_UG;
     TIM13->CR1 &= ~TIM_CR1_CEN;
@@ -874,7 +918,8 @@ static int data_save(void)
     uint32_t n = D.n, w = img_words(n), sum = img_checksum(n);
     const volatile uint32_t *f = (const volatile uint32_t *)DATA_ADDR;
 
-    // 
+    // Interrupts off: the CPU cannot read flash while it is erased/programmed (one bank).
+    // Layout of sector 10: [0] marker, [1] tap count, [2] next session, [3] checksum, [4..] data.
     __disable_irq();
     flash_unlock_erase(DATA_SECTOR);
     for (uint32_t i = 0; i < w; i++) flash_word(DATA_ADDR + 16u + 4u * i, img_word(i, n));
@@ -1972,12 +2017,11 @@ int main(void)
     uint32_t t_beat;
     int      factory = 0;
 
-    // clock_init()                
+    // 168 MHz system clock from the 25 MHz crystal (Section 1).
     clock_init();
-    // SystemCoreClockUpdate()     CMSIS library: stores the clock (168 MHz) in SystemCoreClock
+    // CMSIS: store the new clock (168 MHz) in SystemCoreClock.
     SystemCoreClockUpdate();
-    // SysTick_Config()            CMSIS library: SysTick interrupt every 1 ms ->
-    //   SysTick_Handler()         line 260  (run by hardware every 1 ms)
+    // CMSIS: SysTick reload = 168,000 cycles -> SysTick_Handler every 1 ms (g_ms).
     SysTick_Config(g_clock_hz / 1000u);
 
     // CoreDebug->DEMCR TRCENA = debug/trace blocks on; DWT->CYCCNT = 0; DWT->CTRL CYCCNTENA = start
@@ -1986,26 +2030,24 @@ int main(void)
     DWT->CYCCNT = 0;
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
 
-    gpio_init();
-    spi_init();
-    buzzer_init();
+    gpio_init();      // chip selects (high), LEDs, SPI3 pins (Section 3)
+    spi_init();       // SPI3 master, mode 3, 328 kHz for sensor set-up (Section 4)
+    buzzer_init();    // TIM13 PWM on PF8, silent (Section 5)
     if (wakeup_pressed()) g_mute = 1;   /* WAKEUP held at reset: start muted */
     if (tamper_pressed()) factory = 1;  /* TAMPER held at reset: factory reset */
-    settings_load();
+    settings_load();  // PIN and volume from flash sector 8, or defaults (Section 6)
 
-    // GLCD_Initialize()           Keil LCD driver: sets up the display (FSMC bus)
+    // Keil LCD driver: sets up the FSMC bus pins and timing and the LCD controller.
     GLCD_Initialize();
- 
     lcd_screen("TapTable", 0);
     lcd_text(8u, 60u, "Starting...", GLCD_COLOR_WHITE, C_BG, 1, 0);
     lcd_text(8u, 92u, "Keep hands off", GLCD_COLOR_YELLOW, C_BG, 1, 0);
     lcd_text(8u, 120u, "the pad", GLCD_COLOR_YELLOW, C_BG, 1, 0);
-    
-    joy_init();
+    joy_init();       // I2C1 at 100 kHz with bus recovery, STMPE811 set-up (Section 8)
 
     /* which sensors answer? PG6/PG7/PG8 = S1/S2/S3 for 2 s */
     for (int s = 0; s < NUM_SENSORS; s++) {
-        
+        // WHO_AM_I (0x75) reads 0x70 on an MPU6500; 0x00 / 0xFF = no sensor answering.
         g_whoami[s]    = mpu_read(s, REG_WHO_AM_I);
         s_sensor_ok[s] = (g_whoami[s] != 0x00u) && (g_whoami[s] != 0xFFu);
         chk_led(s, s_sensor_ok[s]);
@@ -2014,56 +2056,45 @@ int main(void)
     for (int s = 0; s < NUM_SENSORS; s++) {
         if (!s_sensor_ok[s]) continue;
         for (int tries = 0; tries < 3; tries++) {
-            
-            mpu_init(s, g_range);
+            mpu_init(s, g_range);   // reset, SPI only, gyro off, 4 kHz, +/-16 g (Section 9)
             if ((g_cfg[s] & 0x18u) == range_bits(g_range)) break;
         }
     }
-    
     for (int s = 0; s < NUM_SENSORS; s++) if (s_sensor_ok[s]) buzzer_chirp(tone_hz[s]);
     delay_ms(1700);
     for (int s = 0; s < NUM_SENSORS; s++) chk_led(s, 0);
 
     if (factory) {                      /* TAMPER held through RESET */
         static const uint32_t t_fall[3] = { 784u, 659u, 523u };
-        
-        data_erase();
-        
+        data_erase();             // erase flash sector 10 (Section 10)
         tune(t_fall, 3, 100u);
         s_tp.last = s_tp.stable = 1; s_tp.same = 6;   /* this press is not a calibration */
         s_tp_ignore = 1;
     }
-    
-    data_init();
+    data_init();      // dataset: last calibration (sector 10) or built-in 600 taps (Section 11)
 
+    // All sensor register writes are done: SPI3 to 1.31 MHz for sampling (Section 4).
     spi_set_divider(spi_div_read);
-    
-    tim2_init();
+    tim2_init();      // 4 kHz sampling interrupt starts (Section 12)
     start_learning();                   /* keep the pad still for about 1.2 s */
     s_wait_ready = 1;
-    
-    scr_play();
+    scr_play();       // Play screen (Section 13)
     t_beat = g_ms;
 
     while (1) {
         if (s_wait_ready && s_state == ST_IDLE) {      /* rest values learned */
             s_wait_ready = 0;
-            
             if (s_ui == UI_PLAY && D.n) lcd_status("Press: menu", GLCD_COLOR_WHITE);
-            
             if (s_ui == UI_CALDONE)     lcd_status("Press: continue", GLCD_COLOR_GREEN);
         }
 
         if (s_cap_ready) {
-            
             process_tap();
             s_cap_ready = 0;
         }
 
         buzzer_service();
-       
         buttons_service();
-       
         joy_service();
         pw_service();
 
